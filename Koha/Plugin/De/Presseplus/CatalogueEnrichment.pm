@@ -338,7 +338,7 @@ sub intranet_js {
     } else {
         $intranetJSadd .= q|
         $(document).ready( function(){
-            $("#cat_cataloging-home h3:contains('Import')").next("ul").prepend('<li><a class="circ-button" href="/cgi-bin/koha/plugins/run.pl?class=Koha%3A%3APlugin%3A%3ADe%3A%3APresseplus%3A%3ACatalogueEnrichment&method=tool"><i class="fa fa-newspaper-o"></i> ZS-Heft als Titel (Presseplus)</a>');
+            $("#cat_cataloging-home h3:contains('Import')").next("ul").prepend('<li><a class="circ-button" href="/cgi-bin/koha/plugins/run.pl?class=Koha%3A%3APlugin%3A%3ADe%3A%3APresseplus%3A%3ACatalogueEnrichment&method=tool"><i class="fa fa-newspaper-o fa-newspaper"></i> ZS-Heft als Titel (Presseplus)</a>');
         });
         |;
     }
