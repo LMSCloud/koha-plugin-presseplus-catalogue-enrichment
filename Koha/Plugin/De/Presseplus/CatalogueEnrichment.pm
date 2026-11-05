@@ -67,15 +67,23 @@ sub new {
 
     my $self = $class->SUPER::new($args);
 
-    $self->{cgi} = CGI->new();
-
     return $self;
+}
+
+# The CGI object Koha passed to new() (configure, tool), or one created on first
+# use for hooks. Never create it in new(): enabled plugins are instantiated while
+# Koha::Plugins loads, and a CGI object reads the request body from STDIN.
+# Hooks must call it before Koha::Plugins::Base methods such as get_template,
+# which read $self->{cgi} directly.
+sub _cgi {
+    my ($self) = @_;
+    return $self->{cgi} //= CGI->new;
 }
 
 sub tool {
     my ( $self, $args ) = @_;
 
-    my $cgi = $self->{'cgi'};
+    my $cgi = $self->_cgi;
     
     my $scrubber = C4::Scrubber->new();
     
@@ -324,7 +332,7 @@ sub getBstrapModal {
 sub intranet_js {
     my ( $self ) = @_;
 
-    my $biblionumber = $self->{cgi}->param('biblionumber');
+    my $biblionumber = $self->_cgi->param('biblionumber');
     $biblionumber = int($biblionumber) if ($biblionumber);
     
     my $intranetJSadd = q?
@@ -446,13 +454,14 @@ sub intranet_catalog_biblio_enhancements_toolbar_button {
 
     return unless $self->retrieve_data('can_be_grouped');
 
+    # before get_template, which reads $self->{cgi} directly
+    my $biblionumber = scalar $self->_cgi->param('biblionumber');
+    $biblionumber = int($biblionumber) if ($biblionumber);
+
     my $template = $self->get_template({
         file => 'toolbar-button.tt'
     });
-    
-    my $biblionumber = scalar $self->{cgi}->param('biblionumber');
-    $biblionumber = int($biblionumber) if ($biblionumber);
-    
+
     $template->param(
         biblionumber => scalar $biblionumber
     );
@@ -462,7 +471,7 @@ sub intranet_catalog_biblio_enhancements_toolbar_button {
 
 sub configure {
     my ( $self, $args ) = @_;
-    my $cgi = $self->{'cgi'};
+    my $cgi = $self->_cgi;
 
     unless ( $cgi->param('save') ) {
         my $template = $self->get_template({ file => 'configure.tt' });
@@ -544,7 +553,7 @@ sub uninstall() {
 
 sub tool_step1 {
     my ( $self, $args ) = @_;
-    my $cgi = $self->{'cgi'};
+    my $cgi = $self->_cgi;
 
     my $template = $self->get_template({ file => 'catalogue-ungrouped.tt' });
 
@@ -554,7 +563,7 @@ sub tool_step1 {
 
 sub tool_step2 {
     my ( $self, $args ) = @_;
-    my $cgi = $self->{'cgi'};
+    my $cgi = $self->_cgi;
 
     my $template = $self->get_template({ file => 'catalogue-ungrouped.tt' });
 
@@ -706,7 +715,7 @@ sub enrichItem {
     
     my $scrubber = C4::Scrubber->new();
 
-    my $cgi = $self->{cgi};
+    my $cgi = $self->_cgi;
     my $template = $self->get_template({
         file => 'catalogue.tt'
     });
@@ -731,9 +740,9 @@ sub enrichItem {
         $serial = Koha::Serials->find($serial_item->serialid);
     }
     # try to identify the year and the issuenumber
-    my $issueyear = $self->{cgi}->param('release_year');
+    my $issueyear = $self->_cgi->param('release_year');
     $issueyear    = int($issueyear);
-    my $issuenumber = $self->{cgi}->param('release_issue');
+    my $issuenumber = $self->_cgi->param('release_issue');
     $issuenumber  = int($issuenumber);
     
     if ( !$issueyear || !$issuenumber || ($issueyear && $issueyear !~ /^2[0-9]{3}$/) || ($issuenumber && $issuenumber !~ /^[0-9]{1,3}$/) ) {
@@ -789,9 +798,9 @@ sub enrichItem {
     );
 
     if ( $issueyear && $issuenumber && $issueyear =~ /^2[0-9]{3}$/ && $issuenumber =~ /^[0-9]{1,3}$/ ) {
-        my $ean = $scrubber->scrub(scalar $self->{cgi}->param('ean') || '');
+        my $ean = $scrubber->scrub(scalar $self->_cgi->param('ean') || '');
         $ean = $biblioitem->ean if (!$ean);
-        my $issn = $scrubber->scrub(scalar $self->{cgi}->param('issn') || '');
+        my $issn = $scrubber->scrub(scalar $self->_cgi->param('issn') || '');
         $issn = $biblioitem->issn if (!$issn);
         
         my $release_code = $issueyear . $issuenumber;
@@ -974,13 +983,13 @@ sub catalogue {
 
     my $scrubber = C4::Scrubber->new();
     
-    my $cgi = $self->{cgi};
+    my $cgi = $self->_cgi;
     my $template = $self->get_template({
         file => 'catalogue.tt'
     });
 
     # The biblio we're working with
-    my $biblionumber = $self->{cgi}->param('biblionumber');
+    my $biblionumber = $self->_cgi->param('biblionumber');
     $biblionumber = int($biblionumber) if ($biblionumber);
     
     my $biblio = Koha::Biblios->find( $biblionumber );
