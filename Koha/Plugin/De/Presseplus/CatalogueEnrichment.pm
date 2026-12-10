@@ -222,7 +222,8 @@ sub opac_js {
                 }
             }
         }
-        $( "#opac-detail #holdingst .notes" ).each(function( index ) {
+        // Cells only: rewriting the <th class="notes"> loses the column title DataTables shows in responsive child rows
+        $( "#opac-detail #holdingst td.notes" ).each(function( index ) {
             var newContent = $('<div/>').addClass('itemnotes').html(this.innerText);
             $(this).empty().append(newContent);
             if ( setItemNotesCSS ) {
