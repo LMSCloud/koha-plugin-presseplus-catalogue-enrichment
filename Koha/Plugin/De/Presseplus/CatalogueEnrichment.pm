@@ -242,11 +242,17 @@ sub intranet_head {
 
     return q|
         <style>
-            #catalog_detail #holdings_table .itemnotes, #cat_additem #itemst .itemnotes  {
+            /* div only: since 25.11 the holdings table puts the itemnotes class on the cell itself,
+               which nowrap then stretched to the longest line of the table of contents */
+            #catalog_detail #holdings_table div.itemnotes, #cat_additem #itemst div.itemnotes  {
               overflow: hidden;
               text-overflow: ellipsis;
               white-space: nowrap;
               width: 8em;
+            }
+            /* Room for the wrapped table of contents, so the row does not get very tall */
+            #catalog_detail #holdings_table td.itemnotes {
+              min-width: 15em;
             }
             #circ_circulation #issues-table .item-note-public, #circ_returns #checkedintable .item-note-public {
               overflow: hidden;
