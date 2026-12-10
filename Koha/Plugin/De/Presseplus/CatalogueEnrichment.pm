@@ -226,7 +226,9 @@ sub opac_js {
             var newContent = $('<div/>').addClass('itemnotes').html(this.innerText);
             $(this).empty().append(newContent);
             if ( setItemNotesCSS ) {
-                $('#opac-detail #holdingst .itemnotes').css( { 'width' : '8em', 'display' : 'table-cell', 'overflow' : 'hidden', 'text-overflow' : 'ellipsis', 'white-space' : 'nowrap' } );
+                // Wrap long tables of contents inside a bounded column: with display: table-cell the
+                // browser ignored the width, so nowrap pushed the holdings table past the page edge
+                $('#opac-detail #holdingst .itemnotes').css( { 'display' : 'block', 'max-width' : '30em', 'white-space' : 'normal', 'overflow-wrap' : 'anywhere' } );
             }
         });
     });
