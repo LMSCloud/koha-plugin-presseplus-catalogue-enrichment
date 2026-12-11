@@ -112,22 +112,22 @@ sub opac_head {
 
     return q|
 <style>
+    /* Above the Bootstrap 5 modal (1055), so the viewer opened from the modal is not hidden behind it */
     .chocolat-wrapper.chocolat-visible {
-        z-index: 1042;
-        opacity: .9;
-    }
-    #pp-modal {
-        z-index: 1041;
-    }
-    #pp-modal .modal-dialog {
-        margin: 10% 20%;
-        max-width: none;
+        z-index: 1060;
     }
     .pp-toc .contents {
         width: 100%;
     }
+    .pp-toc {
+        white-space: pre-line;
+    }
     .pp-images {
         text-align: center;
+    }
+    .pp-images img {
+        max-width: 100%;
+        max-height: 65vh;
     }
     #cat_additem #itemst 
     #opac-detail #holdingst .bookcover img {
@@ -160,28 +160,38 @@ sub opac_js {
     ( $self->retrieve_data('opac_item_cover_view_with_content') ? q|
         if ( $("#opac-detail").length > 0 ) { // We are on the opac-detail page
 
-            let biblio_title = $(".biblio-title").html();
-            let pp_modal = $('<div id="pp-modal" class="modal"><div class="modal-dialog" role="document"><div class="modal-content"><div class="modal-header"><h1>' + biblio_title + ' </h1><button type="button" class="closebtn" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button></div><div class="modal-body"><div class="row"><div class="col-lg-8"><div class="pp-images"></div></div><div class="col-lg-4"><div class="pp-toc"></div></div></div><div class="modal-footer"><div class="pp-show_toc chocolat-image"><a href="" class="chocolat-image fr no-underline blue">Show Table of Contents Image</a></div></div></div></div></div>');
-            $(pp_modal).appendTo($('#opac-detail > #wrapper > .main'));
+            // Bootstrap 5 markup, appended to the body: inside the page wrapper the modal ended up below its backdrop
+            let pp_modal = $('<div id="pp-modal" class="modal" tabindex="-1" aria-labelledby="pp-modal-title" aria-hidden="true"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h2 class="modal-title fs-5" id="pp-modal-title"></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button></div><div class="modal-body"><div class="row"><div class="pp-images-col col"><div class="pp-images"></div></div><div class="pp-toc-col col-lg-5"><div class="pp-toc"></div></div></div></div><div class="modal-footer"><div class="pp-show_toc chocolat-image"></div></div></div></div></div>');
+            $(pp_modal).find('#pp-modal-title').text( $(".biblio-title").first().text().trim() );
+            $(pp_modal).appendTo('body');
+            var pp_viewer;
 
             $("#holdingst .bookcover").each(function() {
                 var coverimages_divs = $(this).find('.local-coverimg');
                 $(coverimages_divs[0]).find('img').on('click', function(e){
+                    var toc = '';
                     if ( $(this).parents("tr").find("td.notes").text().length ) {
-                        var toc = $(this).parents("tr").find("td.notes").text();
-                        $(".pp-toc").empty().append(toc);
-                    } 
+                        toc = $(this).parents("tr").find("td.notes").text();
+                    }
                     else if ( $(this).parents("tr").next("tr.child").find("span.dtr-title:contains('Notes')").parent().children("span.dtr-data").length ) {
-                        var toc = $(this).parents("tr").next("tr.child").find("span.dtr-title:contains('Notes')").parent().children("span.dtr-data").text();
-                        $(".pp-toc").empty().append(toc);
-                    } 
+                        toc = $(this).parents("tr").next("tr.child").find("span.dtr-title:contains('Notes')").parent().children("span.dtr-data").text();
+                    }
                     else if ( $(this).parents("#catalogue_detail_biblio").length ) {
-                        var toc = $("#catalogue_detail_biblio .contents").clone();
+                        toc = $("#catalogue_detail_biblio .contents").clone();
                         if ( !toc.length ) {
                             return true;
                         }
+                    }
+                    // As text: the notes are shown as entered, not parsed as markup
+                    if ( typeof toc === 'string' ) {
+                        $(".pp-toc").text( toc.trim() );
+                    } else {
                         $(".pp-toc").empty().append(toc);
                     }
+                    var has_toc = $(".pp-toc").text().trim().length > 0;
+                    $("#pp-modal .pp-toc-col").toggle(has_toc);
+                    // Wide only when the table of contents sits beside the cover
+                    $("#pp-modal .modal-dialog").toggleClass('modal-lg', has_toc);
 
                     e.stopPropagation();
                     e.preventDefault();
@@ -189,14 +199,19 @@ sub opac_js {
                     var coverimages_divs = $(this).parents('.cover-slider').find('.local-coverimg');
 
                     var main_image_url = $(coverimages_divs[0]).find('a').attr('href');
-                    var main_image = $("<div>", { class: 'chocolat-image', html: $("<a>", {href: main_image_url, html: $("<img>", {src: main_image_url } ) } ) } );
+                    var main_image = $("<div>", { class: 'chocolat-image', html: $("<a>", {href: main_image_url, html: $("<img>", {src: main_image_url, alt: '' } ) } ) } );
                     $(".pp-images").empty().append(main_image);
                     var toc_a = $(coverimages_divs[1]).find('a');
                     var show_toc = $(toc_a).clone();
                     $(show_toc).text(_("Zeige Inhaltsverzeichnis"));
                     $(".pp-show_toc").empty().append($(show_toc).clone());
+                    $("#pp-modal .modal-footer").toggle(toc_a.length > 0);
 
-                    Chocolat(document.querySelectorAll('.chocolat-image a'))
+                    // One viewer at a time: every open used to add another one to the page
+                    if ( pp_viewer ) {
+                        pp_viewer.destroy();
+                    }
+                    pp_viewer = Chocolat(document.querySelectorAll('#pp-modal .chocolat-image a'));
 
                     $('#pp-modal').modal('show');
                     return false;
@@ -297,14 +312,12 @@ sub getBstrapModal {
                 }
                 return "\
                 <div class='modal' name='dynamiccustommodal' id='" + that.Id + "' tabindex='-1' role='dialog' \
-                    data-backdrop='static' aria-labelledby='" + that.Id + "Label' aria-hidden='true'>\
-                    <div class='modal-dialog'>\
+                    data-bs-backdrop='static' aria-labelledby='" + that.Id + "Label' aria-hidden='true'>\
+                    <div class='modal-dialog modal-dialog-scrollable'>\
                         <div class='modal-content'>\
                             <div class='modal-header'>\
-                                <h4 class='modal-title' style='display:inline'>" + BstrapModal.HtmlEncode(title) + "</h4>\
-                                <button type='button' class='closebtn' data-dismiss='modal' aria-label='Close'>\
-                                    <span aria-hidden='true'>&times;</span>\
-                                </button>\
+                                <h2 class='modal-title fs-5' id='" + that.Id + "Label'>" + BstrapModal.HtmlEncode(title) + "</h2>\
+                                <button type='button' class='btn-close' data-bs-dismiss='modal' aria-label='Schließen'></button>\
                             </div>\
                             <div class='modal-body'>\
                                 <div class='row'>\
