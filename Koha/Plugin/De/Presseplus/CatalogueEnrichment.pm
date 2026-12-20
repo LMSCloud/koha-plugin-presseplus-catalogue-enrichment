@@ -45,14 +45,14 @@ use JSON qw( decode_json );
 use Try::Tiny;
 use Koha::Cache::Memory::Lite;
 
-our $VERSION = "0.1.29";
+our $VERSION = "0.1.30";
 our $MINIMUM_VERSION = "22.11";
 
 our $metadata = {
     name            => 'Catalogue enrichment plugin for Presseplus',
     author          => 'Jonathan Druart & LMSCloud GmbH',
     date_authored   => '2020-07-23',
-    date_updated    => "2026-12-11",
+    date_updated    => "2026-12-20",
     minimum_version => $MINIMUM_VERSION,
     maximum_version => undef,
     version         => $VERSION,
@@ -122,6 +122,17 @@ sub opac_head {
     .pp-toc {
         white-space: pre-line;
     }
+    /* Issue description collapsed to one line; "Mehr lesen" shows it in full */
+    #opac-detail #holdingst div.itemnotes.pp-collapsed {
+        display: block;
+        width: 8em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    #opac-detail #holdingst a.pp-readmore {
+        cursor: pointer;
+    }
     .pp-images {
         text-align: center;
     }
@@ -148,7 +159,7 @@ sub opac_js {
 
     return q?
     <script>
-    ? . $self->getBstrapModal() . q?
+    ? . $self->getBstrapModal() . $self->getNoteHelpers() . q?
     var setItemNotesCSS = false;
     $(document).ready( function() {
         if ( $("#opac-detail #holdingst .bookcover .local-coverimg img").length > 0 ) {
@@ -170,11 +181,12 @@ sub opac_js {
                 var coverimages_divs = $(this).find('.local-coverimg');
                 $(coverimages_divs[0]).find('img').on('click', function(e){
                     var toc = '';
-                    if ( $(this).parents("tr").find("td.notes").text().length ) {
-                        toc = $(this).parents("tr").find("td.notes").text();
+                    var child_notes = $(this).parents("tr").next("tr.child").find("span.dtr-title:contains('Notes')").parent().children("span.dtr-data");
+                    if ( ppNotesIn( $(this).parents("tr").find("td.notes") ).trim().length ) {
+                        toc = ppNotesIn( $(this).parents("tr").find("td.notes") );
                     }
-                    else if ( $(this).parents("tr").next("tr.child").find("span.dtr-title:contains('Notes')").parent().children("span.dtr-data").length ) {
-                        toc = $(this).parents("tr").next("tr.child").find("span.dtr-title:contains('Notes')").parent().children("span.dtr-data").text();
+                    else if ( child_notes.length ) {
+                        toc = ppNotesIn( child_notes );
                     }
                     else if ( $(this).parents("#catalogue_detail_biblio").length ) {
                         toc = $("#catalogue_detail_biblio .contents").clone();
@@ -239,14 +251,18 @@ sub opac_js {
         }
         // Cells only: rewriting the <th class="notes"> loses the column title DataTables shows in responsive child rows
         $( "#opac-detail #holdingst td.notes" ).each(function( index ) {
-            var newContent = $('<div/>').addClass('itemnotes').html(this.innerText);
+            if ( $(this).children('div.itemnotes').length ) return;
+            var newContent = $('<div/>').addClass('itemnotes').text( ppNoteText(this) );
             $(this).empty().append(newContent);
-            if ( setItemNotesCSS ) {
-                // Wrap long tables of contents inside a bounded column: with display: table-cell the
-                // browser ignored the width, so nowrap pushed the holdings table past the page edge
-                $('#opac-detail #holdingst .itemnotes').css( { 'display' : 'block', 'max-width' : '30em', 'white-space' : 'normal', 'overflow-wrap' : 'anywhere' } );
-            }
         });
+        if ( setItemNotesCSS ) {
+            // Collapse the issue description to one line, as before 25.11: display block, so the
+            // width and the clipping apply (as a table cell the browser ignored them)
+            $( "#opac-detail #holdingst div.itemnotes" ).addClass('pp-collapsed').each(function() {
+                ppAddReadMore(this);
+            });
+        }
+        ppBindReadMore('#opac-detail #holdingst');
     });
     </script>
     %;
@@ -265,9 +281,8 @@ sub intranet_head {
               white-space: nowrap;
               width: 8em;
             }
-            /* Room for the wrapped table of contents, so the row does not get very tall */
-            #catalog_detail #holdings_table td.itemnotes {
-              min-width: 15em;
+            #catalog_detail #holdings_table a.pp-readmore, #cat_additem #itemst a.pp-readmore {
+              cursor: pointer;
             }
             #circ_circulation #issues-table .item-note-public, #circ_returns #checkedintable .item-note-public {
               overflow: hidden;
@@ -284,6 +299,44 @@ sub intranet_head {
 			}
         </style>
     |;
+}
+
+sub getNoteHelpers {
+    return q{
+        // Text of a note with its line breaks: <br> (25.11 staff table) and newlines (raw notes)
+        var ppNoteText = function (el) {
+            var copy = $(el).clone();
+            copy.find('a.pp-readmore').remove();
+            copy.find('br').replaceWith("\n");
+            return copy.text();
+        };
+        // The note in a cell or a responsive child row, without the read-more link
+        var ppNotesIn = function (container) {
+            var note = $(container).find('div.itemnotes').first();
+            return note.length ? ppNoteText(note) : ( $(container).length ? ppNoteText(container) : '' );
+        };
+        // Link to the full note when the collapsed one is cut off. A note in a hidden tab or
+        // responsive column has no width yet, so judge it by its length.
+        var ppAddReadMore = function (el) {
+            if ( $(el).next('a.pp-readmore').length ) return;
+            var text = ppNoteText(el).trim();
+            if ( !text.length ) return;
+            var cut = el.offsetWidth > 0 ? el.offsetWidth < el.scrollWidth : ( text.length > 15 || text.indexOf("\n") >= 0 );
+            if ( cut ) {
+                $('<a class="pp-readmore">Mehr lesen</a>').insertAfter(el);
+            }
+        };
+        // Delegated, so the link still works after DataTables moves it into a child row or redraws
+        var ppBindReadMore = function (scope) {
+            $(document)
+                .off('click.presseplusReadMore')
+                .on('click.presseplusReadMore', 'a.pp-readmore', function (event) {
+                    if ( !$(this).closest(scope).length && !$(this).closest('tr.child').length ) return;
+                    event.preventDefault();
+                    new BstrapModal('Inhalt', ppNoteText( $(this).prev('div.itemnotes') ), '').Show();
+                });
+        };
+    };
 }
 
 sub getBstrapModal {
@@ -359,7 +412,7 @@ sub intranet_js {
     
     my $intranetJSadd = q?
     <script>
-    ? . $self->getBstrapModal();
+    ? . $self->getBstrapModal() . $self->getNoteHelpers();
     
     if ( $biblionumber ) {
         $intranetJSadd .= sprintf q|
@@ -383,37 +436,35 @@ sub intranet_js {
                     if( $(this).data("colname") == "itemnotes" )
                        notesrow = rownum;
                 });
-                if ( rownum > 0 ) {
-                    $('#cat_additem #itemst tbody tr td:nth-child(' + rownum + ')').each(function() {
-                        var newContent = $('<div/>').addClass('itemnotes').html(this.innerText);
+                if ( notesrow > 0 ) {
+                    $('#cat_additem #itemst tbody tr td:nth-child(' + notesrow + ')').each(function() {
+                        var newContent = $('<div/>').addClass('itemnotes').text( ppNoteText(this) );
                         $(this).empty().append(newContent);
                     });
                 }
             }
             // #cat_additem #itemst is still server-side rendered, so its read-more can
             // stay inline on document.ready.
-            $( "#cat_additem #itemst .itemnotes" ).each(function( index ) {
-                if ( this.innerText.length > 0 && this.offsetWidth < this.scrollWidth ) {
-                    var fullText = this.innerText;
-                    $('<a class="pp-readmore">Mehr lesen</a>').click( function( event ){
-                        new BstrapModal('Inhalt',fullText,'').Show();
-                    }).insertAfter(this);
-                }
+            $( "#cat_additem #itemst div.itemnotes" ).each(function( index ) {
+                ppAddReadMore(this);
             });
+            ppBindReadMore('#catalog_detail #holdings_table, #cat_additem #itemst');
 
             // Holdings enrichment must work on BOTH versions during the transition:
             //   22.11  -> #holdings_table is server-side rendered (rows present at ready)
             //   25.11  -> #holdings_table is API-driven (rows arrive via ajax / draw.dt)
             // Idempotent (marker-class guarded) so it is safe to run from both paths.
             var enrichPresseplusHoldings = function() {
-                $( "#catalog_detail #holdings_table .itemnotes" ).each(function( index ) {
-                    if ( $(this).next('a.pp-readmore').length ) return;
-                    if ( this.innerText.length > 0 && this.offsetWidth < this.scrollWidth ) {
-                        var fullText = this.innerText;
-                        $('<a class="pp-readmore">Mehr lesen</a>').click( function( event ){
-                            new BstrapModal('Inhalt',fullText,'').Show();
-                        }).insertAfter(this);
-                    }
+                // 25.11 renders the public note straight into td.itemnotes, without the
+                // div.itemnotes of 22.11 that the collapsed style applies to: add it
+                $( "#catalog_detail #holdings_table td.itemnotes" ).each(function( index ) {
+                    if ( $(this).children('div.itemnotes').length ) return;
+                    var text = ppNoteText(this);
+                    if ( !text.trim().length ) return;
+                    $(this).empty().append( $('<div/>').addClass('itemnotes').text(text) );
+                });
+                $( "#catalog_detail #holdings_table div.itemnotes" ).each(function( index ) {
+                    ppAddReadMore(this);
                 });
                 var holdingsTable = null;
                 if ( $.fn.dataTable && $.fn.dataTable.isDataTable('#catalog_detail #holdings_table') ) {
